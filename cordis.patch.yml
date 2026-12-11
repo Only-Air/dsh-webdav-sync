@@ -1,0 +1,6 @@
+# Bundle patch layer: one Host-only plugin row. The plugin registers the
+# `webdav_sync` tool and keeps its own connection config in
+# <DSH_HOME>/webdav-sync/config.json, so no other row is touched.
+- insert:
+    - id: dsh-webdav-sync
+      name: '@local/dsh-webdav-sync'

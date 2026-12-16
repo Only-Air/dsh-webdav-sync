@@ -35,7 +35,7 @@
    git clone https://github.com/Only-Air/dsh-webdav-sync.git C:\dev\dsh-webdav-sync
    ```
 
-   > 仓库是私有的，clone 需要你的 GitHub 凭据（浏览器登录或 PAT）。
+   > 仓库为私有时 clone 需要你的 GitHub 凭据（浏览器登录或 PAT）；若已设为公开则可直接 clone。
 
 2. 在 DSH 会话里安装（`plugin_manager` 需要 danger-full-access 权限）：
 

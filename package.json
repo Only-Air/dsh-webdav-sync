@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-webdav-sync",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "WebDAV sync for DeepSeek Harness: back up and restore the default workspace's session logs (text only, attachments excluded), with a graphical settings page.",
+  "description": "WebDAV sync for DeepSeek Harness: back up and restore sessions of the default workspace, with per-session opt-in (content only or content + file attachments), hourly auto-sync, a graphical settings page and a session '...' menu entry.",
   "license": "MIT",
   "main": "lib/index.js",
   "exports": {
@@ -21,7 +21,10 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web"
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-context-menu"
+      ]
     }
   }
 }

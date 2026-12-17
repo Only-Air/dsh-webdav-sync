@@ -1,6 +1,6 @@
 # dsh-webdav-sync
 
-基于 WebDAV 的 DeepSeek Harness 会话同步插件（v0.4.0：图形化设置页 + 按会话同步开关 + 每小时自动同步 + 附件同步 + 插件同步 + 默认工作区锁定）。
+基于 WebDAV 的 DeepSeek Harness 会话同步插件（v0.5.0：图形化设置页 + 按会话同步开关 + 每小时自动同步 + 附件同步 + 插件同步 + 远端插件列表/独立导入 + 默认工作区锁定）。
 
 把默认工作区的会话记录备份到 WebDAV，并从其它设备的备份中恢复会话。连接配置既可以用 `webdav_sync` 工具，也可以在 **DSH 设置 → 同步** 里图形化完成。
 
@@ -16,8 +16,9 @@
 - ✅ 每小时自动同步：默认 60 分钟一次，可配（`autoSyncIntervalMinutes`，0 关闭）；只同步已开启的会话；结果记入 `state.json`
 - ✅ 会话导入：其它设备备份中的会话 → 本地（新建 / 追加剧情；分叉冲突只报告不处理；未开启同步/模式不一致的会话跳过）
 - ✅ **插件同步**：已安装插件逐个开关（**默认全关**），有仓库的记仓库地址与版本，没有仓库的私人插件直接上传本体；导入时用 `pluginManager.installBundle` 装回
+- ✅ **远端插件可见**：设置页有「查看远端插件」与独立的「插件导入预演 / 导入远端插件」按钮——新设备本机还没勾任何插件时，也能先看到其它设备带过来的插件清单并单独导入
 - ✅ **固定默认工作区**：首次解析后把工作区路径写进 `config.json`（`workspacePath`），改名后仍认同一个工作区
-- ✅ 工具动作：`status` / `test` / `configure` / `export` / `import` / `sync`
+- ✅ 工具动作：`status` / `test` / `configure` / `export` / `import` / `import-plugins` / `sync`
 - ✅ 图形化设置页：DSH 设置 → 同步（连接表单、自动同步间隔、插件同步清单、测试、导出、导入预演/执行、同步预演/执行、结果回显）
 - ⬜ 外观与偏好设置同步（设置条目的三方合并）
 - ⬜ 冲突人工裁决（配合条目级三方合并）
@@ -68,7 +69,7 @@
 2. 到会话列表，把想同步的会话行「…」菜单打开 → **WebDAV 同步** → 选 `仅内容同步` 或 `包括文件同步`。**默认所有会话都是「关闭同步」**，不开启就不会被导出，自动同步也不会带上它。
 3. 点设置页的「导出本机会话」或在「…」菜单开启后等自动同步（每小时一次，默认整点起算：距上次同步满 60 分钟后的 30 秒内触发）。
 4. 另一台设备同样安装本插件、填同一个 WebDAV 地址；对要补进来的会话，在设置页点「导入预演」确认计划，再「执行导入」。导入新建的会话会继承远端记录的模式（`content` / `files`）并在本机开启同步。
-5. 需要把插件也带过去：在 **设置 → 同步 → 插件同步** 里勾选要同步的插件（默认全关），导出后另一台设备点「执行导入」，缺失的插件会按仓库地址（或上传的本体）自动安装。
+5. 需要把插件也带过去：在 **设置 → 同步 → 插件同步** 里勾选要同步的插件（默认全关），导出后另一台设备点「查看远端插件」确认能看到清单，再点「插件导入预演」→「导入远端插件」（或直接「执行导入」/「执行同步」），缺失的插件会按仓库地址（或上传的本体）自动安装。
 6. 只有默认工作区的会话能开启同步；首次解析后插件会把该工作区路径固定写入 `workspacePath`，所以给工作区改名不会导致「不认工作区、开不了同步」。其它工作区的会话菜单里不提供该子菜单，直接调 API 也会被 `403` 拒绝。
 
 ### 更新
@@ -141,7 +142,8 @@ git -C C:\dev\dsh-webdav-sync pull
 
   没有条目的插件＝关闭。
 - `export` / `import` / `sync` 与自动同步都会带上插件；预演（`dryRun`）会输出「插件同步(预演): 远端 N 个（将安装 X，本机已有 Y）」与逐条计划。
-- API：`GET /api/state` 返回 `plugins: [{ name, version, kind, repo, install, description, enabled }]`；`POST /api/plugin-mode` `{ name, enabled }` 切换（`name` 必须是本机已安装的非自身插件）。
+- 新设备上「插件同步」卡片默认是空列表（本机还没勾过任何插件）。点「查看远端插件」会列出**其它设备**清单里的插件（名称、版本、仓库地址或上传文件数、来自哪台设备、本机是否已安装），再用「插件导入预演」「导入远端插件」单独导入，不需要先有本机插件可勾。
+- API：`GET /api/state` 返回 `plugins: [{ name, version, kind, repo, install, description, enabled }]`；`POST /api/plugin-mode` `{ name, enabled }` 切换（`name` 必须是本机已安装的非自身插件）；`GET /api/remote-plugins` 返回 `{ ok, plugins: [{ name, version, kind, repo, install, device, installed }], errors }`。
 
 ## 固定默认工作区
 
@@ -156,7 +158,7 @@ git -C C:\dev\dsh-webdav-sync pull
 - 宿主半每 30 秒 tick 一次（`AUTO_SYNC_TICK_MS = 30_000`，`unref` 掉不阻塞退出）：距上次尝试满 `interval` 分钟（容差 15 秒）才执行，执行的是 `sync`（先导出、再导入，非预演）。
 - 自动同步只导出**已开启同步**的会话；导入时只新建「本机没有」的会话，对已存在但本机模式为 `off`/与远端不一致的会话跳过（见导入规则）。
 - 每次执行结果写入 `<DSH_HOME>/webdav-sync/state.json`（`lastAutoSyncAt` / `lastAutoSyncOk` / `lastAutoSyncSummary` / `lastAutoSyncError`），设置页会显示「下次自动同步」时间。失败不会抛到宿主，只记录在 `lastError`，下一周期按间隔重试（没有单独退避）。
-- 单次自动同步的超时是 10 分钟（`AUTO_SYNC_TIMEOUT_MS`）。
+- 单次自动同步的超时是 30 分钟（`AUTO_SYNC_TIMEOUT_MS`）；设置页「执行导入 / 执行同步」请求的超时同样是 30 分钟。
 - **导出增量**：`state.json` 里的 `exportedSessions` 记录每个已导出会话的 `{base, mode, eventCount}`。同一 WebDAV 地址、同一模式和事件数都没变时会话不会再上传（`未变化(跳过上传)`）；远端已存在的附件用 `HEAD` 跳过。新事件/改模式/换服务器时会重新上传。
 - 自动同步只捕捉「在 DSH 运行期间」的周期：没有常驻服务，DSH 关闭时不会跑；启动后会尽快补一次（受上次时间约束）。
 
@@ -165,10 +167,11 @@ git -C C:\dev\dsh-webdav-sync pull
 打开 **设置 → 同步**（`settings.section`，order 13，排在「插件」之前）。页面包含：
 
 - **连接**：WebDAV 地址、用户名、密码、远端根目录、设备名、超时、**自动同步间隔（分钟）**；
+  - 「WebDAV 地址」填的是 GitHub / Gitee / GitLab 之类的**仓库地址**时，保存会附带警告、测试连接会直接报错「这个地址看起来是代码仓库地址，不是 WebDAV 服务地址…」；插件仓库地址由「插件同步」自动读取，不用填在这里；
   - 密码不回显，只显示 `h***d` 掩码；留空保存＝保留原密码，点「清除密码」＝删除；
   - 工作区路径预填**已固定的默认工作区路径**（留空保存＝重新自动选默认工作区并固定）；设备名留空＝主机名；
   - 自动同步间隔：`60` 默认，`0` 关闭，留空用默认。
-- **插件同步**：本机已安装插件清单（名称、版本、类型 `仓库`/`上传`、仓库地址或说明），逐项复选框开关；**默认全部关闭**，勾选即生效。
+- **插件同步**：本机已安装插件清单（名称、版本、类型 `仓库`/`上传`、仓库地址或说明），逐项复选框开关；**默认全部关闭**，勾选即生效。卡片下方另有「查看远端插件」「插件导入预演」「导入远端插件」三个按钮与远端插件列表（`本机已安装` / `可导入`）。
 - **动作**：测试连接 / 导出本机会话 / 导入预演 / 执行导入 / 同步预演 / 执行同步；
   - «预演» 只出计划，不写任何本地或远端数据；
   - 结果以纯文本回显在页面下方，和 `webdav_sync` 工具输出一致。
@@ -183,6 +186,7 @@ git -C C:\dev\dsh-webdav-sync pull
 | `GET /plugins/dsh-webdav-sync/api/session-mode` | 单个会话的 `allowed` / `mode` |
 | `POST /plugins/dsh-webdav-sync/api/session-mode` | 开启/切换/关闭单个会话的同步模式 |
 | `POST /plugins/dsh-webdav-sync/api/plugin-mode` | `{ name, enabled }` 开关单个插件的同步（默认全关） |
+| `GET /plugins/dsh-webdav-sync/api/remote-plugins` | 其它设备清单里的插件及本机是否已安装 |
 
 这些路由都要求自定义头 `x-dsh-webdav-sync: 1`，且 `Origin`（若存在）必须等于 `Host`；跨站页面无法带自定义头（会被预检拦下，而插件不应答 CORS），因此不需要额外令牌。
 
@@ -192,7 +196,7 @@ git -C C:\dev\dsh-webdav-sync pull
 
 | 参数 | 说明 |
 | --- | --- |
-| `action` | `status` / `test` / `configure` / `export` / `import` / `sync` |
+| `action` | `status` / `test` / `configure` / `export` / `import` / `import-plugins` / `sync` |
 | `dryRun` | `import` / `sync` 时默认 `true`，只出计划不写入 |
 | `url` / `username` / `password` | `configure` 时保存 WebDAV 连接 |
 | `remoteRoot` | 远端根目录，默认 `/dsh-sync` |
@@ -202,6 +206,8 @@ git -C C:\dev\dsh-webdav-sync pull
 | `autoSyncIntervalMinutes` | 自动同步间隔（分钟），默认 60，0 关闭 |
 
 > 会话的同步开关只能在设置页会话「…」菜单或 `/api/session-mode` 里改；工具没有 `session-mode` 动作。
+
+> `import-plugins` 只做插件导入（`dryRun` 默认 `true`，先预演），不会动会话；`import` / `sync` 仍会连带安装远端插件。
 
 配置存放在 `<DSH_HOME>/webdav-sync/config.json`（默认 `~/.dsh/webdav-sync/config.json`），密码是明文，**仅限本地自用**。状态文件：`sessions.json`（会话开关）、`plugins.json`（插件开关，默认空＝全关）、`state.json`（自动同步结果与导出缓存）。
 
@@ -280,6 +286,14 @@ v0.4.0 验证：
 - ⚠️ 没有对真实第三方仓库做「换机安装」验证（仓库安装最终走 `pluginManager.installBundle`，其自身会做 GitHub 可达性与兼容性检查）；
 - ⚠️ 浏览器里插件同步卡片 / 工作区字段的视觉与点击仍需刷新页面后人工确认。
 
+v0.5.0 验证：
+
+- ✅ 真实宿主 API（配置临时指向本地内存 WebDAV）：`GET /api/remote-plugins` 返回其它设备（`other-device`/`ipad9`）清单的 3 个插件（2 个 `installed:false`、1 个 `installed:true`）；`import-plugins` 预演输出「插件同步(预演): 远端 3 个（将安装 2，本机已有 1）」与逐条计划；
+- ✅ `import-plugins` 执行（清单里只剩上传型测试插件 `@local/dsh-sync-import-test` 0.0.1 + 已安装的 `dsh-context`）：输出「已安装: @local/dsh-sync-import-test 0.0.1」「插件同步: 安装 1 个，已存在 1 个」；`/state` 的插件数变为 20，`remote-plugins` 里该插件 `installed` 变为 `true`；随后 `plugin_manager remove_bundle` 卸载并清理残留软链；
+- ✅ 仓库地址误填提示：把 WebDAV 地址填成 GitHub 仓库 URL 时，`test` 返回「远端连接失败：这个地址看起来是代码仓库地址，不是 WebDAV 服务地址…」，`configure` 保存同样带警告；`import-plugins` 有错误时不再附带「远端没有可导入的插件」的误导文案；
+- ✅ 测试后已把 `config.json` 里无效的 GitHub URL 与密码清空（保留固定工作区与用户名），恢复用户原有插件开关，删除 state 缓存与测试插件残留，停止测试服务器；
+- ⚠️ 浏览器里远端插件列表 / 三个按钮的视觉与点击未人工确认（契约与 curl 已测）。
+
 ## 已知限制 / 后续
 
 - 冲突目前只报告，不做条目级三方合并与人工裁决。
@@ -290,6 +304,8 @@ v0.4.0 验证：
 - 插件安装交给 `pluginManager.installBundle`，兼容性检查与构建脚本审批由 DSH 插件管理器负责；本插件不做额外的 `engines.dsh` 校验。
 - 上传型插件只做文件级搬运（跳过 `node_modules/` 等），不在目标机为它运行安装脚本；如插件需要构建，按 DSH 插件管理器的提示批准。
 - 插件清单只记录「是否勾选」；同名插件按各设备清单里 `exportedAt` 最新的一份处理，不做版本冲突裁决。
+- 插件导入依赖目标机的网络与 DSH 插件管理器（GitHub 可达性、构建脚本审批等）；失败只计入「安装失败」并给出原因，不会中断会话同步。
+- 远端插件列表只能看到「其它设备已导出」的清单：先有一台设备勾选并导出插件，新设备才能看到/导入。
 - 端到端加密未做（见状态）。偏好设置同步（设置条目的三方合并）待做。
 
 ## 开发

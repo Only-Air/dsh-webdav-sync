@@ -1,10 +1,12 @@
 # dsh-webdav-sync
 
-基于 WebDAV 的 DeepSeek Harness 会话同步插件（v0.3.0：图形化设置页 + 按会话同步开关 + 每小时自动同步 + 附件同步）。
+基于 WebDAV 的 DeepSeek Harness 会话同步插件（v0.4.0：图形化设置页 + 按会话同步开关 + 每小时自动同步 + 附件同步 + 插件同步 + 默认工作区锁定）。
 
 把默认工作区的会话记录备份到 WebDAV，并从其它设备的备份中恢复会话。连接配置既可以用 `webdav_sync` 工具，也可以在 **DSH 设置 → 同步** 里图形化完成。
 
 **默认所有对话都关闭同步**；只有你在会话行「…」菜单里开启过的会话才会被导出/自动同步（`仅内容同步` 或 `包括文件同步`）。非默认工作区的会话不参与同步。
+
+**默认所有插件也都关闭同步**；在 **设置 → 同步 → 插件同步** 里逐项勾选。有仓库地址的插件只记仓库与版本，没有仓库的私人插件（创造模式写的、`link:` 本地插件）直接上传插件本体。
 
 ## 状态
 
@@ -13,9 +15,11 @@
 - ✅ 附件同步：`包括文件同步` 模式上传图片/文件附件（内容寻址 `attachments/<sha256[0:2]>/<sha256>`，远端已存在则跳过）；`仅内容同步` 模式以 `[图片未同步]` / `[附件未同步]` 占位，不传字节
 - ✅ 每小时自动同步：默认 60 分钟一次，可配（`autoSyncIntervalMinutes`，0 关闭）；只同步已开启的会话；结果记入 `state.json`
 - ✅ 会话导入：其它设备备份中的会话 → 本地（新建 / 追加剧情；分叉冲突只报告不处理；未开启同步/模式不一致的会话跳过）
+- ✅ **插件同步**：已安装插件逐个开关（**默认全关**），有仓库的记仓库地址与版本，没有仓库的私人插件直接上传本体；导入时用 `pluginManager.installBundle` 装回
+- ✅ **固定默认工作区**：首次解析后把工作区路径写进 `config.json`（`workspacePath`），改名后仍认同一个工作区
 - ✅ 工具动作：`status` / `test` / `configure` / `export` / `import` / `sync`
-- ✅ 图形化设置页：DSH 设置 → 同步（连接表单、自动同步间隔、测试、导出、导入预演/执行、同步预演/执行、结果回显）
-- ⬜ 插件清单同步（M3）、外观与偏好设置同步（M3）
+- ✅ 图形化设置页：DSH 设置 → 同步（连接表单、自动同步间隔、插件同步清单、测试、导出、导入预演/执行、同步预演/执行、结果回显）
+- ⬜ 外观与偏好设置同步（设置条目的三方合并）
 - ⬜ 冲突人工裁决（配合条目级三方合并）
 - ⬜ 端到端加密（当前明文传输，依赖 WebDAV 自身 HTTPS + 密码明文存本地）
 
@@ -64,7 +68,8 @@
 2. 到会话列表，把想同步的会话行「…」菜单打开 → **WebDAV 同步** → 选 `仅内容同步` 或 `包括文件同步`。**默认所有会话都是「关闭同步」**，不开启就不会被导出，自动同步也不会带上它。
 3. 点设置页的「导出本机会话」或在「…」菜单开启后等自动同步（每小时一次，默认整点起算：距上次同步满 60 分钟后的 30 秒内触发）。
 4. 另一台设备同样安装本插件、填同一个 WebDAV 地址；对要补进来的会话，在设置页点「导入预演」确认计划，再「执行导入」。导入新建的会话会继承远端记录的模式（`content` / `files`）并在本机开启同步。
-5. 只有默认工作区（`~/.dsh` 里注册的默认工作区；可用 `workspacePath` 配置覆盖）的会话能开启同步；其它工作区的会话菜单里不提供该子菜单，直接调 API 也会被 `403` 拒绝。
+5. 需要把插件也带过去：在 **设置 → 同步 → 插件同步** 里勾选要同步的插件（默认全关），导出后另一台设备点「执行导入」，缺失的插件会按仓库地址（或上传的本体）自动安装。
+6. 只有默认工作区的会话能开启同步；首次解析后插件会把该工作区路径固定写入 `workspacePath`，所以给工作区改名不会导致「不认工作区、开不了同步」。其它工作区的会话菜单里不提供该子菜单，直接调 API 也会被 `403` 拒绝。
 
 ### 更新
 
@@ -96,6 +101,55 @@ git -C C:\dev\dsh-webdav-sync pull
   | `GET /plugins/dsh-webdav-sync/api/session-mode?sessionId=…` | `{sessionId, allowed, mode, workspace}` |
   | `POST /plugins/dsh-webdav-sync/api/session-mode` | `{sessionId, mode}`，`mode` ∈ `off` / `content` / `files` |
 
+## 插件同步
+
+在 **设置 → 同步** 的「插件同步」卡片里，逐项勾选要同步的插件。**默认所有插件都是关闭的**（新装的插件也默认关），只有勾选过的才会导出。`@local/dsh-webdav-sync` 自己不在清单里。
+
+清单来自 `pluginManager.listBundles()` 里 `installed === true` 的本机 profile 插件，按来源分两类：
+
+| 类型 | 判定 | 同步内容 | 导入时怎么装 |
+| --- | --- | --- | --- |
+| `repo` | `package.json` 有 `repository`，或安装来源是 git 地址 | 仓库地址 + 版本 + 安装 spec | `pluginManager.installBundle(install)`（优先 `name@version`，否则仓库地址） |
+| `upload` | 没有仓库地址（创造模式写的私人插件、`link:` 本地插件） | 上传插件目录本体（`lib/`、`package.json`、`cordis.patch.yml` 等） | 下载到 `~/.dsh/webdav-sync/imported-plugins/<encName>/` 后 `installBundle(绝对路径, { enabled: true })` |
+
+- 上传本体时跳过 `node_modules/`、`.git/`、`.DS_Store`、`*.log`、`*.tmp`、`.env*`、`.npmrc` 等，符号链接不跟随；上限 500 个文件 / 50 MiB。
+- 远端布局（每台设备只写自己的命名空间）：
+
+  ```
+  devices/<deviceId>/plugins.json                  # 本机已勾选插件的清单
+  devices/<deviceId>/plugins/<encName>/<path>      # 仅 upload 类：插件文件
+  ```
+
+  `<encName>` = 包名里非 `[A-Za-z0-9._-]` 的字符换成 `_`，后接 `-` + 包名 sha1 前 8 位。`plugins.json`（`format: 1`，`kind: "dsh-webdav-sync/plugins"`）的条目示例：
+
+  ```json
+  { "name": "dsh-context", "version": "0.96.0", "kind": "repo",
+    "repo": "https://github.com/bowenliang123/dsh-context",
+    "install": "dsh-context@0.96.0", "description": "…" }
+
+  { "name": "@local/dsh-compact-early", "version": "1.0.0", "kind": "upload",
+    "description": "…", "files": [{ "path": "package.json", "size": 475 }],
+    "fileCount": 5, "bytes": 9868 }
+  ```
+
+- 导入：只看**其它设备**的 `plugins.json`（同名取 `exportedAt` 最新的一份）。本机已安装的跳过并列在输出里；本机没装的按上表安装。安装失败（包不存在、GitHub 不可达、需要构建脚本等）只记录在该条目并汇总，不影响会话导出。安装成功后插件为启用状态（`installBundle(..., { enabled: true })`）。
+- 本机勾选状态存于 `<DSH_HOME>/webdav-sync/plugins.json`：
+
+  ```json
+  { "format": 1, "plugins": { "dsh-context": true, "@local/dsh-compact-early": true } }
+  ```
+
+  没有条目的插件＝关闭。
+- `export` / `import` / `sync` 与自动同步都会带上插件；预演（`dryRun`）会输出「插件同步(预演): 远端 N 个（将安装 X，本机已有 Y）」与逐条计划。
+- API：`GET /api/state` 返回 `plugins: [{ name, version, kind, repo, install, description, enabled }]`；`POST /api/plugin-mode` `{ name, enabled }` 切换（`name` 必须是本机已安装的非自身插件）。
+
+## 固定默认工作区
+
+- 首次解析默认工作区后，插件会把该工作区的路径写进 `config.json` 的 `workspacePath`（状态接口里 `workspace.pinned === true`）。之后即使工作区改了显示名/标题，仍按这个路径认同一个工作区，不会「改名就不认了」。
+- 设置页的「工作区路径」字段会预填当前工作区；保存时留空＝重新自动选默认工作区并把它固定下来。
+- 「只有默认工作区」的判定用的是这个固定下来的工作区（`workspace.sessionIds` 或会话 `cwd` 等于该路径）。
+- 如果固定的路径已经不再登记为 DSH 工作区，`GET /api/state` 的 `workspaceError` 会给出提示：`已固定的工作区目录没有登记为 DSH 工作区：<path>（请在插件设置里重新填写工作区路径）`；把它清空重新保存即可。
+
 ## 自动同步
 
 - 配置项 `autoSyncIntervalMinutes`：默认 `60`，`0` 关闭（也可以直接不填 WebDAV 地址，此时自动同步自然不触发）。
@@ -112,8 +166,9 @@ git -C C:\dev\dsh-webdav-sync pull
 
 - **连接**：WebDAV 地址、用户名、密码、远端根目录、设备名、超时、**自动同步间隔（分钟）**；
   - 密码不回显，只显示 `h***d` 掩码；留空保存＝保留原密码，点「清除密码」＝删除；
-  - 工作区路径留空＝默认工作区；设备名留空＝主机名；
+  - 工作区路径预填**已固定的默认工作区路径**（留空保存＝重新自动选默认工作区并固定）；设备名留空＝主机名；
   - 自动同步间隔：`60` 默认，`0` 关闭，留空用默认。
+- **插件同步**：本机已安装插件清单（名称、版本、类型 `仓库`/`上传`、仓库地址或说明），逐项复选框开关；**默认全部关闭**，勾选即生效。
 - **动作**：测试连接 / 导出本机会话 / 导入预演 / 执行导入 / 同步预演 / 执行同步；
   - «预演» 只出计划，不写任何本地或远端数据；
   - 结果以纯文本回显在页面下方，和 `webdav_sync` 工具输出一致。
@@ -123,10 +178,11 @@ git -C C:\dev\dsh-webdav-sync pull
 
 | 路由 | 说明 |
 | --- | --- |
-| `GET /plugins/dsh-webdav-sync/api/state` | 脱敏配置 + 工作区摘要 + 会话模式 + 自动同步状态 |
+| `GET /plugins/dsh-webdav-sync/api/state` | 脱敏配置 + 工作区摘要 + 会话模式 + 自动同步状态 + 插件清单 |
 | `POST /plugins/dsh-webdav-sync/api/action` | `{action, ...}`，与工具同一套 `runAction` |
 | `GET /plugins/dsh-webdav-sync/api/session-mode` | 单个会话的 `allowed` / `mode` |
 | `POST /plugins/dsh-webdav-sync/api/session-mode` | 开启/切换/关闭单个会话的同步模式 |
+| `POST /plugins/dsh-webdav-sync/api/plugin-mode` | `{ name, enabled }` 开关单个插件的同步（默认全关） |
 
 这些路由都要求自定义头 `x-dsh-webdav-sync: 1`，且 `Origin`（若存在）必须等于 `Host`；跨站页面无法带自定义头（会被预检拦下，而插件不应答 CORS），因此不需要额外令牌。
 
@@ -140,14 +196,14 @@ git -C C:\dev\dsh-webdav-sync pull
 | `dryRun` | `import` / `sync` 时默认 `true`，只出计划不写入 |
 | `url` / `username` / `password` | `configure` 时保存 WebDAV 连接 |
 | `remoteRoot` | 远端根目录，默认 `/dsh-sync` |
-| `workspacePath` | 同步哪个工作区，默认默认工作区（空字符串＝重置） |
+| `workspacePath` | 同步哪个工作区，默认默认工作区；首次解析后自动固定写入（空字符串＝重新探测并固定） |
 | `deviceName` | 设备显示名，默认主机名（空字符串＝重置） |
 | `timeoutMs` | 单请求超时，默认 20000 |
 | `autoSyncIntervalMinutes` | 自动同步间隔（分钟），默认 60，0 关闭 |
 
 > 会话的同步开关只能在设置页会话「…」菜单或 `/api/session-mode` 里改；工具没有 `session-mode` 动作。
 
-配置存放在 `<DSH_HOME>/webdav-sync/config.json`（默认 `~/.dsh/webdav-sync/config.json`），密码是明文，**仅限本地自用**。状态文件：`sessions.json`（会话开关）、`state.json`（自动同步结果与导出缓存）。
+配置存放在 `<DSH_HOME>/webdav-sync/config.json`（默认 `~/.dsh/webdav-sync/config.json`），密码是明文，**仅限本地自用**。状态文件：`sessions.json`（会话开关）、`plugins.json`（插件开关，默认空＝全关）、`state.json`（自动同步结果与导出缓存）。
 
 ## 远端目录结构
 
@@ -156,8 +212,10 @@ git -C C:\dev\dsh-webdav-sync pull
 ├── devices/
 │   └── <deviceId>/
 │       ├── device.json                 # 设备信息 + 最近导出时间
-│       └── sessions/
-│           └── <sessionId>.jsonl       # 第 1 行 envelope，之后每行一个 SessionEvent
+│       ├── sessions/
+│       │   └── <sessionId>.jsonl       # 第 1 行 envelope，之后每行一个 SessionEvent
+│       ├── plugins.json                # 本机已勾选插件清单（repo 或 upload）
+│       └── plugins/<encName>/...       # 仅 upload 类插件本体：package.json、lib/ 等
 └── attachments/                        # 仅 files 模式
     └── <sha256[0:2]>/
         └── <sha256>                    # 图片规范化字节 / 文件原始字节（内容寻址，跨设备共享）
@@ -174,7 +232,7 @@ git -C C:\dev\dsh-webdav-sync pull
 - `syncMode`: `content` | `files`；`attachmentId` 形如 `sha256:<hex>`；
 - 旧版 format 1 的远端文件仍可读，按 `content` 处理（兼容）。
 
-`device.json`（format 2）记录 `deviceId` / `deviceName` / `workspacePath` / `sessionCount` / `lastExportAt`。
+`device.json`（format 2）记录 `deviceId` / `deviceName` / `workspacePath` / `sessionCount` / `pluginCount` / `lastExportAt`。
 
 ## 导入规则
 
@@ -211,6 +269,17 @@ v0.3.0 验证：
 - ✅ 设置页：新增自动同步间隔字段与自动同步状态行；
 - ⚠️ 浏览器里的菜单/设置页视觉效果与点击仍需刷新页面后人工确认（本环境无法读已认证的 GUI 页面；客户端模块契约已静态核对）。
 
+v0.4.0 验证：
+
+- ✅ 真实宿主 API：`GET /state` 返回 19 个本机已安装插件（默认全 `enabled:false`），`workspace.pinned:true`，`config.workspacePath` 已自动写入默认工作区路径；`POST /api/plugin-mode` 可开关 `dsh-context`（repo）与 `@local/dsh-compact-early`（upload），拒绝本插件自身与不存在的插件名；
+- ✅ 真实 WebDAV 测试服务（临时内存 WebDAV，前缀 `/dav`，Basic 认证）：
+  - `export` 输出「插件: 导出 2 个（仓库 1，上传 1，文件 5 个）」，远端 `devices/<id>/plugins.json` 与 `plugins/_local_dsh-compact-early-df6ef2a9/...` 文件齐全；
+  - 把清单复制为第二台设备（`other-device`）后，导入预演输出「插件同步(预演): 远端 2 个（将安装 0，本机已有 2）」；
+  - 在第二台设备上放了一个合成 upload 插件（`@local/dsh-sync-import-test`，3 个文件）：预演「将安装 1」，执行后真实 `pluginManager.installBundle` 安装成功（输出「已安装: @local/dsh-sync-import-test 0.0.1」「插件同步: 安装 1 个，已存在 2 个」），`/state` 列表出现 20 个插件；随后用 `plugin_manager remove_bundle` 卸载并清理了残留软链；
+  - 工作区固定：清空 `workspacePath` 后首次 `GET /state` 自动把它写回默认工作区路径，`pinned:true`；
+- ⚠️ 没有对真实第三方仓库做「换机安装」验证（仓库安装最终走 `pluginManager.installBundle`，其自身会做 GitHub 可达性与兼容性检查）；
+- ⚠️ 浏览器里插件同步卡片 / 工作区字段的视觉与点击仍需刷新页面后人工确认。
+
 ## 已知限制 / 后续
 
 - 冲突目前只报告，不做条目级三方合并与人工裁决。
@@ -218,8 +287,10 @@ v0.3.0 验证：
 - 自动同步仅在 DSH 运行期间生效；失败按间隔重试，没有指数退避与「对话结束即同步」触发。
 - 每个已开启会话导出时仍需读本地日志计算事件数与哈希（未变化时只是跳过 PUT，不省本地读）；超大会话首次上传仍偏慢。
 - 附件远端只有上传、没有清理（孤儿附件不会自动 GC）；`off` 会话不导出，但历史远端数据保留。
-- 不校验远端插件清单的版本兼容性（M3 时做 `engines.dsh` 检查）。
-- 端到端加密未做（见状态）。M3 的插件清单/偏好设置同步待做。
+- 插件安装交给 `pluginManager.installBundle`，兼容性检查与构建脚本审批由 DSH 插件管理器负责；本插件不做额外的 `engines.dsh` 校验。
+- 上传型插件只做文件级搬运（跳过 `node_modules/` 等），不在目标机为它运行安装脚本；如插件需要构建，按 DSH 插件管理器的提示批准。
+- 插件清单只记录「是否勾选」；同名插件按各设备清单里 `exportedAt` 最新的一份处理，不做版本冲突裁决。
+- 端到端加密未做（见状态）。偏好设置同步（设置条目的三方合并）待做。
 
 ## 开发
 

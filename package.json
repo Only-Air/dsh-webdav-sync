@@ -3,8 +3,11 @@
   "version": "0.5.0",
   "private": true,
   "type": "module",
-  "description": "WebDAV sync for DeepSeek Harness: back up and restore sessions of the pinned default workspace (per-session opt-in: content only or content + file attachments), installed plugins (repository address, or uploaded files for private plugins), hourly auto-sync, a graphical settings page and a session '...' menu entry.",
+  "description": "WebDAV sync for DeepSeek Harness: back up and restore sessions of the pinned default workspace (per-session opt-in: content only or content + file attachments), installed plugins (repository address, or uploaded files for private plugins), hourly auto-sync, a graphical settings page with conversation/plugin sync submenus and a session '...' menu entry.",
   "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  },
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",

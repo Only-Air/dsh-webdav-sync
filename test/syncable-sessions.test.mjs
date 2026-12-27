@@ -46,6 +46,7 @@ test('syncableSessions lists sync-workspace conversations with modes and skips s
     format: 1,
     sessions: {
       'session-b': 'files',
+      'session-a': 'off',
       'session-extra': 'content',
       'session-sub': 'content',
       'session-missing': 'files',
@@ -84,7 +85,7 @@ test('syncableSessions falls back to registered workspace session ids when the c
   const sessions = await syncableSessions(ctx, { workspacePath: WORKSPACE_PATH })
 
   assert.deepEqual(sessions, [
-    { id: 'session-a', title: '', createdAt: 1, mode: 'off' },
-    { id: 'session-extra', title: '', createdAt: 1, mode: 'off' },
+    { id: 'session-a', title: '', createdAt: 1, mode: 'content' },
+    { id: 'session-extra', title: '', createdAt: 1, mode: 'content' },
   ])
 })
